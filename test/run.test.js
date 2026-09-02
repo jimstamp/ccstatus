@@ -34,6 +34,18 @@ function hasColourBefore(output, text, colour) {
   return preceding.includes(colour);
 }
 
+// Build a `gh run list --json workflowName,conclusion,status` payload,
+// newest run first.
+function runs(entries) {
+  return JSON.stringify(
+    entries.map(([workflowName, status, conclusion]) => ({
+      workflowName,
+      status,
+      conclusion,
+    })),
+  );
+}
+
 let cacheDir;
 
 beforeEach(async () => {
@@ -52,7 +64,7 @@ async function run(inputJson, envOverrides = {}) {
     STUB_CLAUDE_AUTH_JSON: '{}',
     STUB_GH_ORGS: '',
     STUB_GH_PR_VIEW: '{}',
-    STUB_GH_RUN_LIST: 'pass',
+    STUB_GH_RUN_LIST: '[]',
     STUB_GIT_IS_REPO: 'false',
     STUB_GIT_BRANCH: 'main',
     STUB_GIT_DEFAULT_BRANCH: 'main',
@@ -381,10 +393,76 @@ describe('git', () => {
   it('shows CI health flag when default branch failing', async () => {
     const { raw, plain } = await run(
       { cwd: cacheDir },
-      { STUB_GIT_IS_REPO: 'true', STUB_GH_RUN_LIST: 'fail' },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GH_RUN_LIST: runs([['CI', 'completed', 'failure']]),
+      },
     );
-    assert.ok(plain.includes('CI'));
-    assert.ok(hasColourBefore(raw, 'CI', ANSI.red));
+    assert.ok(plain.includes('\u2691 CI'));
+    assert.ok(hasColourBefore(raw, '\u2691 CI', ANSI.red));
+  });
+
+  it('clears CI health flag once the latest run recovers', async () => {
+    // Issue #1: a superseded failure inside the window kept the flag red.
+    const { plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GH_RUN_LIST: runs([
+          ['CI', 'completed', 'success'],
+          ['CI', 'completed', 'success'],
+          ['CI', 'completed', 'failure'],
+        ]),
+      },
+    );
+    assert.ok(!plain.includes('\u2691'));
+  });
+
+  it('ignores in-progress runs when judging CI health', async () => {
+    const { plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GH_RUN_LIST: runs([
+          ['CI', 'in_progress', ''],
+          ['CI', 'completed', 'failure'],
+        ]),
+      },
+    );
+    assert.ok(plain.includes('\u2691 CI'));
+  });
+
+  it('treats timed_out as a CI failure', async () => {
+    const { plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GH_RUN_LIST: runs([['CI', 'completed', 'timed_out']]),
+      },
+    );
+    assert.ok(plain.includes('\u2691 CI'));
+  });
+
+  it('flags a failing workflow even when a newer unrelated run passed', async () => {
+    const { plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GH_RUN_LIST: runs([
+          ['CodeQL', 'completed', 'success'],
+          ['CI', 'completed', 'failure'],
+        ]),
+      },
+    );
+    assert.ok(plain.includes('\u2691 CI'));
+  });
+
+  it('shows no CI health flag when the branch has no runs', async () => {
+    const { plain } = await run(
+      { cwd: cacheDir },
+      { STUB_GIT_IS_REPO: 'true', STUB_GH_RUN_LIST: '[]' },
+    );
+    assert.ok(!plain.includes('\u2691'));
   });
 });
 

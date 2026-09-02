@@ -7,7 +7,19 @@ case "$1 $2" in
         echo "${STUB_GH_PR_VIEW:-{}}"
         exit 0 ;;
     "run list")
-        echo "${STUB_GH_RUN_LIST:-pass}"
+        # Apply the --jq filter the script passed, so the real filter is tested.
+        filter=""
+        prev=""
+        for arg in "$@"; do
+            [ "$prev" = "--jq" ] && filter="$arg"
+            prev="$arg"
+        done
+        json="${STUB_GH_RUN_LIST:-[]}"
+        if [ -n "$filter" ]; then
+            echo "$json" | jq -r "$filter"
+        else
+            echo "$json"
+        fi
         exit 0 ;;
 esac
 exit 0

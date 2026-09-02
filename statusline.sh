@@ -335,20 +335,28 @@ if $is_git_repo; then
 fi
 
 # =============================================================================
-# DEFAULT BRANCH CI HEALTH (cached 5 min)
+# DEFAULT BRANCH CI HEALTH (cached 30s)
 # =============================================================================
 if $is_git_repo; then
     ci_health_cache_key="ci-health-$(path_hash "$cwd")"
 
     ci_health=""
-    if cache_read "$ci_health_cache_key" 300; then
+    # 30s TTL matches the PR segment; a longer TTL leaves the flag red after
+    # the default branch has already recovered.
+    if cache_read "$ci_health_cache_key" 30; then
         ci_health="$CACHE_RESULT"
     else
         default_branch=$(git -C "$cwd" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
-        ci_health=$(cd "$cwd" && gh run list --branch "$default_branch" --limit 5 --json conclusion,status \
-            --jq 'if [.[] | select(.conclusion == "failure")] | length > 0 then "fail"
-                  else "pass"
-                  end' 2>/dev/null || echo "pass")
+        # Only the latest completed run of each workflow counts: earlier runs in
+        # the window may have been superseded by a fix, and in-progress runs have
+        # no conclusion yet. Runs come back newest-first and group_by is stable,
+        # so .[0] is each workflow's most recent completed run.
+        ci_health=$(cd "$cwd" && gh run list --branch "$default_branch" --limit 20 --json workflowName,conclusion,status \
+            --jq '[.[] | select(.status == "completed")]
+                  | group_by(.workflowName) | map(.[0].conclusion)
+                  | if any(. == "failure" or . == "timed_out" or . == "startup_failure")
+                    then "fail" else "pass"
+                    end' 2>/dev/null || echo "pass")
         cache_write "$ci_health_cache_key" "$ci_health"
     fi
 
