@@ -10,5 +10,10 @@ case "$*" in
         echo "${STUB_GIT_BRANCH:-main}"; exit 0 ;;
     *"symbolic-ref"*)
         echo "refs/remotes/origin/${STUB_GIT_DEFAULT_BRANCH:-main}"; exit 0 ;;
+    *"diff"*"--shortstat"*)
+        if [ -n "${STUB_GIT_DIFF_SHORTSTAT:-}" ]; then
+            echo "$STUB_GIT_DIFF_SHORTSTAT"
+        fi
+        exit 0 ;;
 esac
 exit 0

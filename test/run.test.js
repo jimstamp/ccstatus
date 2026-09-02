@@ -68,6 +68,7 @@ async function run(inputJson, envOverrides = {}) {
     STUB_GIT_IS_REPO: 'false',
     STUB_GIT_BRANCH: 'main',
     STUB_GIT_DEFAULT_BRANCH: 'main',
+    STUB_GIT_DIFF_SHORTSTAT: '',
     ...envOverrides,
   };
 
@@ -207,6 +208,18 @@ describe('rate limits (subscription)', () => {
     assert.ok(plain.includes('85%'));
     assert.ok(hasColourBefore(raw, '85%', ANSI.red));
     assert.ok(plain.includes('resets'));
+    assert.match(plain, /resets \d{2}:\d{2}/);
+  });
+
+  it('formats epoch reset time as HH:MM', async () => {
+    const { plain } = await run({
+      rate_limits: {
+        five_hour: { used_percentage: 85, resets_at: 1777384200 },
+        seven_day: { used_percentage: 10 },
+      },
+    });
+    assert.match(plain, /resets \d{2}:\d{2}/);
+    assert.ok(!plain.includes('1777384200'));
   });
 
   it('shows 7d when above 30%', async () => {
@@ -345,6 +358,46 @@ describe('git', () => {
       { STUB_GIT_IS_REPO: 'false' },
     );
     assert.ok(!plain.includes('main'));
+  });
+
+  it('shows diff stats when working tree has changes', async () => {
+    const { raw, plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GIT_DIFF_SHORTSTAT: ' 2 files changed, 10 insertions(+), 3 deletions(-)',
+      },
+    );
+    assert.ok(plain.includes('+10'));
+    assert.ok(plain.includes('-3'));
+    assert.ok(plain.includes('~2'));
+    assert.ok(hasColourBefore(raw, '+10', ANSI.green));
+    assert.ok(hasColourBefore(raw, '-3', ANSI.red));
+  });
+
+  it('hides diff stats when working tree is clean', async () => {
+    const { plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GIT_DIFF_SHORTSTAT: '',
+      },
+    );
+    assert.ok(!plain.match(/~\d/));
+  });
+
+  it('shows diff stats for staged changes via diff HEAD', async () => {
+    const { plain } = await run(
+      { cwd: cacheDir },
+      {
+        STUB_GIT_IS_REPO: 'true',
+        STUB_GIT_DIFF_SHORTSTAT: ' 1 file changed, 5 insertions(+)',
+      },
+    );
+    assert.ok(plain.includes('+5'));
+    assert.ok(plain.includes('~1'));
+    // No deletions in input — verify no -N in the diff stats portion
+    assert.ok(!plain.match(/~1.*-\d/));
   });
 
   it('shows open PR with approved review', async () => {

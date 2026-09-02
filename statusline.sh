@@ -45,12 +45,37 @@ file_mtime() {
     fi
 }
 
+parse_iso_ddMMhhmm() {
+    local ts="${1%%.*}"
+    if [[ "$ts" =~ ^[0-9]+$ ]]; then
+        if $_IS_LINUX; then
+            date -d "@$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        else
+            date -j -f "%s" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        fi
+    else
+        if $_IS_LINUX; then
+            date -d "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        else
+            date -j -f "%Y-%m-%dT%H:%M:%S" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        fi
+    fi
+}
+
 parse_iso_hhmm() {
     local ts="${1%%.*}"
-    if $_IS_LINUX; then
-        date -d "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+    if [[ "$ts" =~ ^[0-9]+$ ]]; then
+        if $_IS_LINUX; then
+            date -d "@$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        else
+            date -j -f "%s" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        fi
     else
-        date -j -f "%Y-%m-%dT%H:%M:%S" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        if $_IS_LINUX; then
+            date -d "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        else
+            date -j -f "%Y-%m-%dT%H:%M:%S" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
+        fi
     fi
 }
 
@@ -198,6 +223,7 @@ if $has_rate_limits; then
         # Show 7d when >30%
         if [ "${rl_7d_int:-0}" -gt 30 ] 2>/dev/null; then
             rl_7d_colour=$(colour_for_pct "$rl_7d_int" 40 70)
+            reset_time=$(parse_iso_ddMMhhmm "$rl_7d_int")
             rl_text="${rl_text} ${rl_7d_colour}${rl_7d_int}%${RST}${DIM}/7d${RST}"
         fi
 
@@ -280,6 +306,25 @@ if $is_git_repo; then
 
     if [ -n "$branch" ]; then
         branch_display="${CYAN}${branch}${RST}"
+
+        # Working-tree diff stats (unstaged + staged vs HEAD)
+        diff_display=""
+        shortstat=$(git -C "$cwd" diff HEAD --shortstat 2>/dev/null || true)
+        if [ -n "$shortstat" ]; then
+            files_changed=$(echo "$shortstat" | sed -n 's/^ *\([0-9]*\) file.*/\1/p')
+            insertions=$(echo "$shortstat" | sed -n 's/.* \([0-9]*\) insertion.*/\1/p')
+            deletions=$(echo "$shortstat" | sed -n 's/.* \([0-9]*\) deletion.*/\1/p')
+            parts=""
+            [ -n "$insertions" ] && parts="${GREEN}+${insertions}${RST}"
+            if [ -n "$deletions" ]; then
+                [ -n "$parts" ] && parts="$parts "
+                parts="${parts}${RED}-${deletions}${RST}"
+            fi
+            [ -n "$files_changed" ] && parts="$parts ${DIM}~${files_changed}${RST}"
+            diff_display="$parts"
+        fi
+        [ -n "$diff_display" ] && branch_display="${branch_display} ${diff_display}"
+
         pr_info=""
 
         # PR state (cached 30s)
