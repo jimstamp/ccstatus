@@ -45,23 +45,6 @@ file_mtime() {
     fi
 }
 
-parse_iso_ddMMhhmm() {
-    local ts="${1%%.*}"
-    if [[ "$ts" =~ ^[0-9]+$ ]]; then
-        if $_IS_LINUX; then
-            date -d "@$ts" "+%H:%M" 2>/dev/null || echo "$1"
-        else
-            date -j -f "%s" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
-        fi
-    else
-        if $_IS_LINUX; then
-            date -d "$ts" "+%H:%M" 2>/dev/null || echo "$1"
-        else
-            date -j -f "%Y-%m-%dT%H:%M:%S" "$ts" "+%H:%M" 2>/dev/null || echo "$1"
-        fi
-    fi
-}
-
 parse_iso_hhmm() {
     local ts="${1%%.*}"
     if [[ "$ts" =~ ^[0-9]+$ ]]; then
@@ -223,7 +206,6 @@ if $has_rate_limits; then
         # Show 7d when >30%
         if [ "${rl_7d_int:-0}" -gt 30 ] 2>/dev/null; then
             rl_7d_colour=$(colour_for_pct "$rl_7d_int" 40 70)
-            reset_time=$(parse_iso_ddMMhhmm "$rl_7d_int")
             rl_text="${rl_text} ${rl_7d_colour}${rl_7d_int}%${RST}${DIM}/7d${RST}"
         fi
 
